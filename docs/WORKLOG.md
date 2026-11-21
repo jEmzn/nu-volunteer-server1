@@ -1,5 +1,24 @@
 # บันทึกการทำงาน
 
+## 17 พ.ย. 2569: ทดสอบซ้ำบัคที่แก้แล้วบนเซิร์ฟเวอร์จริง (handoff)
+
+- แผน: `แผนทดสอบบัค-บนเซิร์ฟเวอร์จริง-ร่าง.txt` (65 ข้อ; ในแผนเขียน 64 ซึ่งนับผิด) ผล: `ผลทดสอบบัคบนเซิร์ฟเวอร์จริง-17-11-2569.txt` ภาพหน้าจอ: `ผลทดสอบ-17-11-2569/` (ทั้งสามไฟล์ยังไม่ได้ track ใน git)
+- ผล: ผ่าน 63, ยังไม่พอ 1 (B05/VF-07 สาเหตุจาก VF-08 ที่ยังไม่แก้), ทดสอบไม่ได้ 1 (B12/VF-31 ไม่มี deploy Pages ระหว่างทดสอบ), ไม่ผ่าน 0
+- บัคใหม่ระดับต่ำ: ปิดอัตโนมัติหลัง 24 ชม. ใช้ข้อความ "ผู้ดูแลปิดรายชื่อแล้ว"; ชื่อยาว 52 ตัวอักษรในแถวรายชื่อผู้ดูแลถูกตัด "..."
+- ก่อนทดสอบลบกิจกรรม Test/Test2 ออกจากฐานจริง (เจ้าของสั่ง) ไฟล์สำรองอยู่ใน scratchpad ของ session ซึ่งอาจถูกล้างไปแล้ว หลังทดสอบล้างข้อมูลทดสอบแล้ว จำนวนแถวกลับมาเท่าเดิม (activities 0, students 13)
+- เครื่องมือ: Android emulator Pixel_7 (ตั้ง wm density 480 ไว้ได้กว้าง 360 px), iPhone ใช้ WebKit ผ่าน podman image `mcr.microsoft.com/playwright:v1.64.1-noble` เพราะ WebKit รันบน Fedora ตรง ๆ ไม่ได้
+- ที่เหลือ: B12 ให้ทดสอบตอน deploy Pages รอบหน้า, ไฟล์ขยะ `probe-home.png` และ `B42-probe-new.png` ในโฟลเดอร์ภาพ ลบได้
+
+## 17 พ.ย. 2569: deploy เว็บรอบแก้ตามผลตรวจซ้ำ 16 พ.ย. และรัน migration reason_shared
+
+- เว็บ: build `nu-volunteer-web` (main ที่ `6c840d0`) ด้วย `VITE_API_URL=https://volunteerapi.dmodeve.com` deploy รอบแรกพลาด: ผู้ใช้รัน `wrangler pages deploy dist` จากโฟลเดอร์ `nu-volunteer-server` จึงอัปโหลด `dist/` ของ server (โค้ดคอมไพล์ ไม่มี `.env`) ขึ้นโดเมนเว็บ เว็บขาวดำ ต้อง `cd nu-volunteer-web` ก่อนเสมอ แก้โดย deploy ใหม่เป็น `ed1e8921` จากโฟลเดอร์ที่ถูก ตอนนี้ `volunteerapp.dmodeve.com` เสิร์ฟ `index-Dq66bPtw.js` และหน้า login ขึ้นปกติ ส่วน deployment ผิด `5c38d7b3` ยังเก็บอยู่ใน dashboard ควรลบ
+- ปัญหาที่เจอ: `/health` ตอบ 503 `SCHEMA_OUTDATED` (ขาด `credits.reason_shared`) เพราะ server ใหม่ขึ้นก่อนรัน `db/migrations/2026-11-15-reason-shared.sql`
+- แก้: รันไฟล์ migration นั้นกับ DB ที่ `DATABASE_URL` ใน `.env` ชี้อยู่ (localhost:54330) หลังรัน `/health` ตอบ `{"status":"ok","db":"ok"}`
+- ตรวจแล้ว: เว็บ 200, CORS จาก `volunteerapp` ถึง `volunteerapi` ผ่าน, socket.io polling 200
+- ยังไม่ได้ตรวจ: login สำเร็จและสแกน QR จริง, `npm test` และ e2e รอบนี้ (ตรวจแค่ว่าหน้า login ขึ้นและไม่มี error ใน console)
+- ข้อควรจำ: ก่อน deploy server ที่เพิ่มคอลัมน์ ต้องรันไฟล์ใน `db/migrations/` ก่อนเสมอ
+- ย้อนกลับเว็บ: rollback deployment ก่อนหน้าใน Cloudflare dashboard (`nuvol-volunteer-web`)
+
 ## 13 ถึง 14 พ.ย. 2569: ตรวจ แก้ และทดสอบตามรายงานทดสอบ 12 พ.ย. 2569
 
 รายละเอียดทีละข้อ หลักฐาน ผลทดสอบ รายการทดสอบบนมือถือจริง และวิธีย้อนกลับ อยู่ใน [`docs/REPORT-2026-11-13.md`](REPORT-2026-11-13.md)
