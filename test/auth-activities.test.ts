@@ -77,6 +77,12 @@ describe('the API as a whole', () => {
     expect((await http(app).get('/health').expect(200)).body).toEqual({ status: 'ok', db: 'ok' });
   });
 
+  it('survives Postgres dropping an idle client', async () => {
+    const db = app.get(DbService);
+    expect(() => db.pool.emit('error', new Error('terminating connection due to administrator command'))).not.toThrow();
+    await expect(db.query('SELECT 1')).resolves.toBeDefined();
+  });
+
   describe('when the database is behind the code (VD-08)', () => {
     const db = () => app.get(DbService);
     afterEach(() => db().query('ALTER TABLE credits ADD COLUMN IF NOT EXISTS reason_shared boolean not null default false'));

@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, Injectable, Module, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { PinoLogger } from 'nestjs-pino';
 import { CurrentUser, Roles, StudentUser } from '../../common/auth';
 import { AppConfig } from '../../common/config';
 import { ACTIVITY_RULE_COLUMNS, DbService, lockActivity, Row } from '../../common/db.service';
@@ -42,10 +43,27 @@ export class ClaimsService {
     private readonly db: DbService,
     private readonly config: AppConfig,
     private readonly realtime: RealtimeService,
-  ) {}
+    private readonly log: PinoLogger,
+  ) {
+    log.setContext('claims');
+  }
+
+  /** One log line per claim: evidence for "I scanned but got no hours". Never log the token, position or device id. */
+  async claim(user: StudentUser, dto: ClaimDto) {
+    const activityId = parseToken(this.config.qrSecret, dto.token)?.payload.a;
+    const offline = dto.offline === true;
+    try {
+      const out = await this.check(user, dto);
+      this.log.info({ claim: true, studentId: user.sub, activityId, outcome: out.ok ? 'credited' : 'already', offline, flags: out.credit.flags }, 'claim');
+      return out;
+    } catch (e) {
+      this.log.info({ claim: true, studentId: user.sub, activityId, outcome: e instanceof ApiError ? e.code : 'ERROR', offline }, 'claim');
+      throw e;
+    }
+  }
 
   /** Checks in spec 8.2 order. The token is checked before taking the lock, so bad QR codes never join the queue. */
-  async claim(user: StudentUser, dto: ClaimDto) {
+  private async check(user: StudentUser, dto: ClaimDto) {
     const now = Date.now();
     const parsed = parseToken(this.config.qrSecret, dto.token);
     if (!parsed) throw invalid();

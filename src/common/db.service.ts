@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { AppConfig } from './config';
 
@@ -8,9 +8,12 @@ export type Row = Record<string, any>;
 @Injectable()
 export class DbService implements OnModuleDestroy {
   readonly pool: Pool;
+  private readonly log = new Logger('Db');
 
   constructor(config: AppConfig) {
     this.pool = new Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax });
+    // Without a listener, Postgres dropping an idle client emits an unhandled 'error' and kills the process; pg discards the client itself.
+    this.pool.on('error', (e) => this.log.error(`idle client error: ${e.message}`));
   }
 
   query<T extends QueryResultRow = Row>(sql: string, params: unknown[] = []): Promise<QueryResult<T>> {

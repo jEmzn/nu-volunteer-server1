@@ -1,4 +1,5 @@
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { ClaimsService } from '../src/modules/claims/claims';
 import { makeDynamicToken, makeStaticToken, windowOf } from '../src/modules/qr/qr-token';
 import { activityRow, api, creditRow, dbOf, HOUR, newActivity, noticesOf, ORG_ADMIN, ORG_B, QR_SECRET, regRow, resetDb, startApp, student, sup } from './helpers';
 
@@ -542,5 +543,26 @@ describe('writing the credit', () => {
     const row = await activityRow(app, id);
     expect(row).toMatchObject({ credit_count: 40, reg_count: 0 });
     expect((await dbOf(app).query('SELECT count(*)::int AS n FROM credits WHERE activity_id = $1', [id])).rows[0].n).toBe(40);
+  });
+});
+
+describe('the claim log line', () => {
+  it('records who scanned which activity and the outcome, never the token', async () => {
+    const owner = await sup(app);
+    const s = await student(app);
+    const id = await newActivity(app, owner);
+    const { token } = await qr(owner, id);
+    const info = jest.spyOn((app.get(ClaimsService) as any).log, 'info');
+    await api(app, s).post('/claims', { token, ...at }).expect(200);
+    await api(app, s).post('/claims', { token, ...at }).expect(200);
+    await api(app, s).post('/claims', { token: 'garbage', ...at }).expect(400);
+    const lines = info.mock.calls.map((c) => c[0] as any);
+    expect(lines).toEqual([
+      { claim: true, studentId: '65000001', activityId: id, outcome: 'credited', offline: false, flags: [] },
+      { claim: true, studentId: '65000001', activityId: id, outcome: 'already', offline: false, flags: [] },
+      { claim: true, studentId: '65000001', activityId: undefined, outcome: 'QR_INVALID', offline: false },
+    ]);
+    expect(JSON.stringify(info.mock.calls)).not.toContain(token);
+    info.mockRestore();
   });
 });
