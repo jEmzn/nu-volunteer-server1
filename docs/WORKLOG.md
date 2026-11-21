@@ -1,5 +1,36 @@
 # บันทึกการทำงาน
 
+## 21 พ.ย. 2569: เตรียมทดลองใช้จริง 22 ถึง 23 พ.ย. (deploy, แก้ server ล่ม, log การเช็คชื่อ)
+
+- ตรวจความพร้อม: ระบบล่มอยู่ตั้งแต่เครื่องรีบูตเมื่อ 02:12 (Cloudflare 1033) เพราะไม่มีอะไรเปิด DB, server และ tunnel กลับมาเอง และ `logs/server.log:906-920` แสดงว่า server ครั้งก่อนตายจาก `Unhandled 'error' event` ของ pg pool (`terminating connection due to administrator command`)
+- แก้ใน branch `fix/trial-readiness` commit `18870fa`: (1) `db.service.ts` เพิ่ม `pool.on('error')` ให้แค่บันทึก log server จึงไม่ตายเมื่อ Postgres ตัดการเชื่อมต่อที่ว่าง และใช้ได้ทันทีเมื่อ DB กลับมา (2) `claims.ts` บันทึก log หนึ่งบรรทัดต่อ `POST /claims` มี `studentId`, `activityId`, `outcome` (`credited`, `already` หรือรหัส error) ไม่มี token พิกัด หรือรหัสเครื่อง เทสต์ 459/459 ผ่าน
+- deploy: สำรอง `logs/backups/nuvol-2026-11-21-before-deploy.dump` และ `dist` เดิมไว้ที่ `../nuvol-rollback/dist-2026-11-17/`, รัน `db/migrations/2026-11-19-registration-form.sql`, server จาก `18870fa`, เว็บ main `0912326` (`index-BnhB89DS.js`, Pages deployment `574ad2a3`, project ชื่อ `nuvol-volunteer-web` ไม่ใช่ `nuvol-web` ตามที่ DEPLOY doc เขียน) smoke: health, CORS, preflight, socket.io polling ผ่าน
+- แผนทดสอบ: `docs/TEST-PLAN-TRIAL-2026-11-22.md` (ของใหม่ 18 ถึง 20 พ.ย. ยังไม่เคยลองบนเซิร์ฟเวอร์จริง)
+- ยอมรับความเสี่ยงสำหรับช่วงทดลอง (เจ้าของตัดสิน): รหัสหน่วยงานทดสอบที่ `scripts/dev-db.js` สร้างไว้ยังใช้บนระบบจริง, ไม่ทำ systemd, ใช้ DB ใน `.dev-db/` ต่อ, ไม่แก้ VF-08 และรีวิว UI
+- ยังไม่ได้ตรวจ: การใช้งานผ่านหน้าเว็บจริงหลัง deploy (ตรวจแค่ระดับ HTTP), แผนทดสอบยังไม่ได้รัน
+- ย้อนกลับ: เว็บ rollback ใน Cloudflare ไปที่ `ed1e8921` (ห้ามกด `5c38d7b3` ซึ่งเป็น deploy ผิด) เจ้าของเป็นผู้ตัดสินใจ server หยุด process แล้ว `cp -a ../nuvol-rollback/dist-2026-11-17 dist` แล้วเปิดใหม่ คอลัมน์ใหม่ไม่ต้องลบ server เก่ามองข้าม
+
+### คู่มือวันจริง (รันจากโฟลเดอร์ `nu-volunteer-server`)
+
+```bash
+# เปิด ตามลำดับ (ใช้ >> เสมอ ห้าม > ตัวเดียว ซึ่งล้าง log เก่า; ห้ามใส่ --fresh)
+setsid nohup node scripts/dev-db.js >> logs/db.log 2>&1 < /dev/null &
+setsid nohup node dist/main.js >> logs/server.log 2>&1 < /dev/null &
+setsid nohup cloudflared tunnel run nuvol >> logs/cloudflared.log 2>&1 < /dev/null &
+curl -s localhost:3000/health        # ต้องได้ {"status":"ok","db":"ok"} แล้วเปิด /health ผ่านโดเมน API จริงอีกครั้งเพื่อตรวจ tunnel
+
+# สำรองทุกชั่วโมง (เปิดไว้แล้ว 21 พ.ย. 14:47; เปิดใหม่หลังรีบูต) เลิกงานแต่ละวัน copy ไฟล์ล่าสุดไปเก็บนอกเครื่อง
+DB="$(grep '^DATABASE_URL=' .env | cut -d= -f2-)" setsid nohup sh -c 'while true; do pg_dump -Fc -d "$DB" -f logs/backups/nuvol-$(date +%F-%H%M).dump || echo "backup failed $(date)"; sleep 3600; done' >> logs/backup.log 2>&1 < /dev/null &
+
+# ดูว่าอะไรรันอยู่ ([n] กัน grep เจอตัวเอง; pgrep -f จะเจอ shell ของคำสั่งเองด้วยและฆ่าผิดตัว)
+ps -eo pid,lstart,cmd | grep -E "[n]ode dist/main.js|[d]ev-db.js|[c]loudflared tunnel|[s]leep 3600"
+
+# รีสตาร์ท server: kill <pid จากบรรทัดบน> แล้วรันคำสั่งเปิด server อีกครั้ง
+
+# หลักฐานเมื่อนิสิตบอกว่าสแกนแล้วไม่ได้ชั่วโมง (ความหมายของ outcome อยู่ในแผนทดสอบหัวข้อ 7)
+grep '"claim":true' logs/server.log | grep '"studentId":"<รหัส>'
+```
+
 ## 17 พ.ย. 2569: ทดสอบซ้ำบัคที่แก้แล้วบนเซิร์ฟเวอร์จริง (handoff)
 
 - แผน: `แผนทดสอบบัค-บนเซิร์ฟเวอร์จริง-ร่าง.txt` (65 ข้อ; ในแผนเขียน 64 ซึ่งนับผิด) ผล: `ผลทดสอบบัคบนเซิร์ฟเวอร์จริง-17-11-2569.txt` ภาพหน้าจอ: `ผลทดสอบ-17-11-2569/` (ทั้งสามไฟล์ยังไม่ได้ track ใน git)
